@@ -68,3 +68,42 @@ def test_a_draft_that_does_not_exist_cannot_change(data_dir):
     with pytest.raises(Beat50Error) as err:
         drafts.add("0123456789ab", [_t(1)])
     assert err.value.code == "not_found"
+
+
+def test_a_draft_linked_to_a_playlist_keeps_each_track_once_and_its_items(data_dir):
+    d = drafts.link(7, "Warm-up", [_t(2), _t(1), _t(2)], [11, 12, 13, 14])
+    assert [t["id"] for t in d["tracks"]] == [2, 1] and "reasons" not in d["tracks"][0]
+    assert d["linked"] == {"playlist_id": 7, "item_ids": [11, 12, 13, 14]} and d["uploaded"] is None
+    assert drafts.editable(d) and drafts.for_playlist(7)["id"] == d["id"] and drafts.for_playlist(8) is None
+
+
+def test_a_linked_draft_changes_like_any_other(data_dir):
+    d = drafts.link(7, "Warm-up", [_t(1)], [11])
+    drafts.add(d["id"], [_t(2)])
+    saved = drafts.save(d["id"], "Peak", [2, 1])
+    assert saved["name"] == "Peak" and [t["id"] for t in saved["tracks"]] == [2, 1] and saved["linked"]
+
+
+def test_an_uploaded_draft_opened_again_is_filled_from_its_playlist(data_dir):
+    d = drafts.create("Set")
+    drafts.add(d["id"], [_t(1)])
+    drafts.set_uploaded(d["id"], 7, "Set", 1)
+    assert not drafts.editable(drafts.read(d["id"])) and drafts.for_playlist(7)["id"] == d["id"]
+    again = drafts.link(7, "Set (renamed on beatport.com)", [_t(1), _t(5)], [11, 15], draft_id=d["id"])
+    assert again["id"] == d["id"] and [t["id"] for t in again["tracks"]] == [1, 5] and drafts.editable(again)
+    assert again["uploaded"]["playlist_id"] == 7 and len(drafts.list_all()) == 1
+
+
+def test_an_update_with_warnings_stays_linked_to_the_playlist_as_it_is_now(data_dir):
+    d = drafts.link(7, "Warm-up", [_t(1)], [11])
+    kept = drafts.set_uploaded(d["id"], 7, "Warm-up", 1, item_ids=[11, 901])
+    assert kept["linked"] == {"playlist_id": 7, "item_ids": [11, 901]} and drafts.editable(kept)
+    done = drafts.set_uploaded(d["id"], 7, "Warm-up", 2)
+    assert done["linked"] is None and not drafts.editable(done)
+
+
+def test_a_draft_whose_playlist_was_deleted_stays_only_on_this_mac(data_dir):
+    d = drafts.link(7, "Warm-up", [_t(1)], [11])
+    gone = drafts.unlink(d["id"])
+    assert gone["linked"] is None and gone["uploaded"] is None and [t["id"] for t in gone["tracks"]] == [1]
+    assert drafts.for_playlist(7) is None

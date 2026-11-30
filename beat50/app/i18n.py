@@ -153,8 +153,28 @@ TEXTS = {
         "draft_open_playlist": "Open in Beatport lists",
         "draft_page_hint": "Drag the tracks (or press ↑ ↓ on their handle), sort them or remove them: every change is "
                            "saved on this Mac. “Upload to Beatport” creates a new private playlist in this order.",
-        "draft_uploaded_note": "Uploaded to Beatport on {when} as “{name}” (private) with {n} tracks. This draft no "
-                               "longer changes.",
+        "draft_uploaded_note": "Uploaded to Beatport on {when} as “{name}” (private) with {n} tracks. “Edit again” "
+                               "opens it here as it is on Beatport now.",
+        "draft_edit_again": "Edit again",
+        "edit_as_draft": "Edit as draft",
+        "draft_linked_tag": "Changes on this Mac",
+        "draft_reload": "Reload from Beatport",
+        "update_draft": "Update on Beatport",
+        "draft_linked_hint": "Add tracks from any selection or playlist with “Add to a draft”; drag, sort, remove or "
+                             "rename: it is saved on this Mac. “Update on Beatport” changes this same playlist. Tracks "
+                             "Beatport withdrew stay, at the end.",
+        "js_update_draft": "Update “{name}” on Beatport?\n\nThe same playlist is left with this name and these {n} "
+                           "tracks, in this order.",
+        "js_reload_draft": "Reload “{name}” from Beatport?\n\nThe changes made in this draft are lost.",
+        "playlist_updated": "“{name}” updated on Beatport: {n} tracks.",
+        "draft_still_linked": " The draft stays open: check it and update again.",
+        "warn_order_failed": " The order could not be saved: {detail}",
+        "error_not_owner_edit": "“{name}” is not one of your playlists: beat50 does not change it.",
+        "error_public_edit": "“{name}” is public: beat50 only changes private playlists.",
+        "error_draft_changed": "“{name}” changed on Beatport since you opened it as a draft. Use “Reload from "
+                               "Beatport” and redo the changes.",
+        "error_draft_playlist_gone": "That playlist no longer exists on Beatport. The draft is now only on this Mac: "
+                                     "uploading it creates a new playlist.",
         "error_draft_uploaded": "“{name}” was already uploaded to Beatport: it no longer changes.",
         "error_draft_empty": "The draft has no tracks yet.",
         "error_not_loaded": "Open that playlist again before adding its tracks to a draft.",
@@ -226,11 +246,10 @@ TEXTS = {
         "consent_window": "beat50 opens Beatport in a window of its own, hidden except when you sign in, "
                           "and closes it when done.",
         "consent_reads": "It only reads your Beatport session (the access token), to read your purchases and "
-                         "playlists, create private playlists, edit the ones it created, and add tracks to your "
-                         "private playlists or put them in another order.",
-        "consent_never": "It never buys, never deletes a playlist, never renames or removes tracks from the ones "
-                         "it did not create, never adds to or reorders public ones, never makes one public, and "
-                         "sends nothing anywhere except to Beatport.",
+                         "playlists, create private playlists and change your private ones: add or remove tracks, "
+                         "put them in another order or rename them.",
+        "consent_never": "It never buys, never deletes a playlist, never changes public ones or anyone else's, "
+                         "never makes one public, and sends nothing anywhere except to Beatport.",
         "consent_where": "Your session stays on this Mac, in beat50's own data: it is not shared with Safari "
                          "or your other browsers.",
         "consent_ok": "Accept and continue",
@@ -374,8 +393,28 @@ TEXTS = {
         "draft_open_playlist": "Abrir en Beatport lists",
         "draft_page_hint": "Arrastra los tracks (o pulsa ↑ ↓ en su asa), ordénalos o quítalos: cada cambio se guarda "
                            "en este Mac. «Subir a Beatport» crea una playlist privada nueva con este orden.",
-        "draft_uploaded_note": "Subido a Beatport el {when} como «{name}» (privada) con {n} tracks. Este borrador ya "
-                               "no cambia.",
+        "draft_uploaded_note": "Subido a Beatport el {when} como «{name}» (privada) con {n} tracks. «Volver a "
+                               "editar» lo abre aquí tal como está ahora en Beatport.",
+        "draft_edit_again": "Volver a editar",
+        "edit_as_draft": "Editar como borrador",
+        "draft_linked_tag": "Cambios en este Mac",
+        "draft_reload": "Recargar desde Beatport",
+        "update_draft": "Actualizar en Beatport",
+        "draft_linked_hint": "Añade tracks de cualquier selección o playlist con «Añadir a un borrador»; arrastra, "
+                             "ordena, quita o renombra: se guarda en este Mac. «Actualizar en Beatport» cambia esta "
+                             "misma playlist. Los tracks que Beatport retiró se quedan, al final.",
+        "js_update_draft": "¿Actualizar «{name}» en Beatport?\n\nLa misma playlist queda con este nombre y estos {n} "
+                           "tracks, en este orden.",
+        "js_reload_draft": "¿Recargar «{name}» desde Beatport?\n\nSe pierden los cambios hechos en este borrador.",
+        "playlist_updated": "«{name}» actualizada en Beatport: {n} tracks.",
+        "draft_still_linked": " El borrador sigue abierto: revísalo y actualiza de nuevo.",
+        "warn_order_failed": " No se pudo guardar el orden: {detail}",
+        "error_not_owner_edit": "«{name}» no es una playlist tuya: beat50 no la cambia.",
+        "error_public_edit": "«{name}» es pública: beat50 solo cambia playlists privadas.",
+        "error_draft_changed": "«{name}» ha cambiado en Beatport desde que la abriste como borrador. Usa «Recargar "
+                               "desde Beatport» y rehaz los cambios.",
+        "error_draft_playlist_gone": "Esa playlist ya no existe en Beatport. El borrador queda solo en este Mac: al "
+                                     "subirlo se crea una playlist nueva.",
         "error_draft_uploaded": "«{name}» ya se subió a Beatport: ya no cambia.",
         "error_draft_empty": "El borrador aún no tiene tracks.",
         "error_not_loaded": "Abre de nuevo esa playlist antes de añadir sus tracks a un borrador.",
@@ -447,11 +486,10 @@ TEXTS = {
         "consent_window": "beat50 abre Beatport en una ventana propia, oculta salvo al iniciar sesión, "
                           "y la cierra al terminar.",
         "consent_reads": "Solo lee tu sesión de Beatport (el token de acceso), para leer tus compras y "
-                         "playlists, crear playlists privadas, editar las que creó, y añadir tracks a tus "
-                         "playlists privadas o cambiar su orden.",
-        "consent_never": "Nunca compra, nunca borra una playlist, no renombra ni quita tracks de las que no creó, "
-                         "nunca añade ni reordena en las públicas, nunca hace pública ninguna y no envía nada a "
-                         "ningún sitio que no sea Beatport.",
+                         "playlists, crear playlists privadas y cambiar tus playlists privadas: añadir o quitar "
+                         "tracks, cambiar su orden o renombrarlas.",
+        "consent_never": "Nunca compra, nunca borra una playlist, nunca cambia las públicas ni las de otros, nunca "
+                         "hace pública ninguna y no envía nada a ningún sitio que no sea Beatport.",
         "consent_where": "Tu sesión se queda en este Mac, en los datos propios de beat50: no se comparte con "
                          "Safari ni con tus otros navegadores.",
         "consent_ok": "Aceptar y continuar",
@@ -465,7 +503,7 @@ TEXTS = {
 JS_KEYS = ("making", "phase_library", "phase_discover", "phase_rank", "js_closed", "js_error",
            "listen", "pause", "creating", "saving", "checking", "js_delete", "created", "adding", "pl_ok_new",
            "pl_ok_into", "pl_listing", "pl_none", "pl_public", "pl_no_match", "my_loading", "js_delete_draft",
-           "js_upload_draft")
+           "js_upload_draft", "js_update_draft", "js_reload_draft", "syncing")
 
 
 def pick(cookie_header, accept_language):

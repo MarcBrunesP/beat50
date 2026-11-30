@@ -240,26 +240,69 @@ def add_to_draft(track_ids, selection=None, playlist_id=None, draft_id=None, nam
 
 def upload_draft(draft_id):
     """Creates the private Beatport playlist with the draft's tracks, in its order, and records it in the draft.
+    A draft opened from one of the user's playlists (`linked`) changes that playlist instead.
 
     Once the playlist exists it is recorded, even if adding or counting its tracks failed, so it is not duplicated.
+    An update that left warnings keeps the draft linked to the playlist as it now is, so it can be retried.
     """
     draft = drafts.read(draft_id)
     if draft is None:
         raise Beat50Error("not_found", "There is no such draft.")
-    if draft.get("uploaded"):
+    if not drafts.editable(draft):
         raise Beat50Error("draft_uploaded", f"“{draft['name']}” was already uploaded to Beatport: it no longer "
                           "changes.", name=draft["name"])
     if not draft["tracks"]:
         raise Beat50Error("draft_empty", "The draft has no tracks yet.")
+    linked = draft.get("linked")
+    track_ids = [t["id"] for t in draft["tracks"]]
     with _Working(), state.lock():
         try:
-            result = playlists.create_playlist(_client(), draft["name"], [t["id"] for t in draft["tracks"]])
+            if linked:
+                result = playlists.sync_playlist(_client(), linked["playlist_id"], draft["name"], track_ids,
+                                                 linked["item_ids"])
+            else:
+                result = playlists.create_playlist(_client(), draft["name"], track_ids)
+        except (auth.SessionExpired, TokenExpired):
+            _session("expired")
+            raise
+        except playlists.PlaylistError as e:
+            if not (linked and e.code == "playlist_gone"):
+                raise
+            drafts.unlink(draft_id)  # what the user put together is kept: uploading it now makes a new playlist
+            raise Beat50Error("draft_playlist_gone", "That playlist no longer exists on Beatport. The draft is now "
+                              "only on this Mac: uploading it creates a new playlist.") from e
+        _session("active")
+    count = len(result["track_ids"]) if result["track_ids"] is not None else len(track_ids)
+    again = result["item_ids"] if linked and result["warnings"] else None
+    drafts.set_uploaded(draft_id, result["id"], result["name"], count, item_ids=again)
+    return dict(result, updated=bool(linked), still_linked=again is not None)
+
+
+def edit_as_draft(playlist_id, reload=False):
+    """The draft to change one of the user's private playlists on this Mac before updating it on Beatport.
+
+    A draft already open for it is returned as it is, without asking Beatport. Otherwise (or with reload, which
+    drops that draft's changes) the playlist is read as it is now and fills the draft it was uploaded from, or a
+    new one. Only a private playlist of the user's: playlists.sync_playlist checks again before writing.
+    """
+    found = drafts.for_playlist(playlist_id)
+    if found and found.get("linked") and not reload:
+        return found
+    with _Working(), state.lock():
+        try:
+            pl = playlists.read_items(_client(), playlist_id)
         except (auth.SessionExpired, TokenExpired):
             _session("expired")
             raise
         _session("active")
-    drafts.set_uploaded(draft_id, result["id"], result["name"], len(result["track_ids"]))
-    return result
+    if not pl["owner"]:
+        raise playlists.PlaylistError("not_owner_edit", f"“{pl['name']}” is not one of your playlists: beat50 does "
+                                      "not change it.", name=pl["name"])
+    if not pl["private"]:
+        raise playlists.PlaylistError("public_edit", f"“{pl['name']}” is public: beat50 only changes private "
+                                      "playlists.", name=pl["name"])
+    return drafts.link(playlist_id, pl["name"], [x["track"] for x in pl["items"] if x["track"]],
+                       [x["item_id"] for x in pl["items"]], draft_id=found["id"] if found else None)
 
 
 def reorder_my_playlist(playlist_id, item_ids):

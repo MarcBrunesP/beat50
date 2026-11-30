@@ -41,12 +41,14 @@ const ROUTES = {
   'delete-selection': (b) => '/api/selection/' + b.dataset.selection + '/delete',
   'save-order': (b) => '/api/my/playlist/' + b.dataset.playlist + '/order',
   'upload-draft': (b) => '/api/draft/' + b.dataset.draft + '/upload',
+  'reopen-draft': (b) => '/api/draft/' + b.dataset.draft + '/reopen',
+  'edit-draft': (b) => '/api/my/playlist/' + b.dataset.playlist + '/draft',
   'delete-draft': (b) => '/api/draft/' + b.dataset.draft + '/delete',
 };
 
 // Actions that read the Beatport session: the first time, the user has to accept.
 const SESSION_ACTIONS = new Set(['generate', 'check', 'login-start', 'playlist', 'save-playlist', 'my-load',
-                                 'save-order', 'upload-draft']);
+                                 'save-order', 'upload-draft', 'reopen-draft', 'edit-draft']);
 const consent = document.getElementById('consent');
 let afterConsent = null;
 
@@ -82,13 +84,15 @@ const LOCKABLE = '[data-action], button.toggle, #pl-name, button.handle, [data-s
 
 // Actions that talk to Beatport show a centred overlay while they run; the message depends on the action.
 const LOADING_TEXT = {'playlist': 'creating', 'save-playlist': 'saving', 'check': 'checking', 'save-order': 'saving',
-                      'upload-draft': 'creating'};
+                      'upload-draft': 'creating', 'reopen-draft': 'syncing', 'edit-draft': 'syncing'};
 
 // `next`: where to go once it worked, when the server does not say (by default, reload the page).
 async function act(button, body, next) {
   const locked = [...document.querySelectorAll(LOCKABLE)].filter((el) => !el.disabled);
   locked.forEach((el) => { el.disabled = true; });
-  const key = body && body.into ? 'adding' : LOADING_TEXT[button.dataset.action];
+  // A draft opened from a Beatport playlist updates that playlist instead of creating one.
+  const key = body && body.into ? 'adding'
+    : 'linked' in button.dataset ? 'saving' : LOADING_TEXT[button.dataset.action];
   const overlay = key ? document.getElementById('action-loading') : null;
   if (overlay) {
     overlay.querySelector('.msg').textContent = TEXTS[key] || '';
@@ -710,8 +714,13 @@ function run(button) {
   }
   if (action === 'my-load') return loadMy();
   if (action === 'upload-draft') {  // what is on screen is saved first, so the playlist gets this name and order
-    const sure = text('js_upload_draft', {name: tidy(draftName.value), n: order().length});
+    const sure = text('linked' in button.dataset ? 'js_update_draft' : 'js_upload_draft',
+                      {name: tidy(draftName.value), n: order().length});
     return saveDraft().then((ok) => { if (ok && confirm(sure)) act(button); });
+  }
+  if (action === 'reopen-draft') {  // reloading a draft being edited drops its changes: ask first
+    if (!('reload' in button.dataset) || confirm(text('js_reload_draft', {name: tidy(draftName.value)}))) act(button);
+    return;
   }
   if (action === 'delete-draft') {
     if (confirm(text('js_delete_draft', {name: button.dataset.name}))) act(button);

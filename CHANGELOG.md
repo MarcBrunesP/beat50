@@ -3,6 +3,24 @@
 What changed in each version of beat50 (called beatcrate before 3.0). The format follows [Keep a Changelog](https://keepachangelog.com/)
 and versions follow [Semantic Versioning](https://semver.org/). The version lives in `pyproject.toml`.
 
+## Unreleased
+
+### Added
+
+- **Edit a playlist that is already on Beatport as a draft**, then update that same playlist. Any private playlist of
+  yours in Beatport lists has **Edit as draft**, and an uploaded draft has **Edit again**: the draft is filled from the
+  playlist as it is on Beatport now. Add tracks from any selection or playlist with **Add to a draft**, remove, sort
+  or rename them on this Mac, and **Update on Beatport** leaves the playlist with that name and those tracks in that
+  order. beat50 checks first that the playlist is still yours, private and unchanged on Beatport since you opened it;
+  if it changed, **Reload from Beatport** starts the draft again from how it is there. Tracks Beatport withdrew stay,
+  at the end, and a track that was in the playlist twice stays once. If an update leaves a warning, the draft stays
+  open so you can try again; if the playlist was deleted on Beatport, the draft stays on this Mac as a new one.
+
+### Changed
+
+- The permission notice says beat50 can now add, remove, reorder and rename tracks in any private playlist of yours,
+  so it is asked again.
+
 ## 3.5.1 — 2026-11-17
 
 ### Changed

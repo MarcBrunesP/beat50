@@ -425,15 +425,14 @@ def test_the_edit_page_in_spanish():
     assert "Añadir de la selección" in html and 'aria-label="Quitar de la playlist"' in html
 
 
-def test_the_notice_says_beat50_edits_its_own_playlists_and_only_adds_to_the_others():
+def test_the_notice_says_beat50_changes_only_the_users_private_playlists():
     html = _page(state={"consent": False})
-    assert "edit the ones it created, and add tracks to your private playlists or put them in another order" in html
-    assert "never deletes a playlist, never renames or removes tracks from the ones it did not create" in html
-    assert "never adds to or reorders public ones" in html
-    assert "changes your playlists" not in html
+    assert "create private playlists and change your private ones: add or remove tracks, put them in another " \
+           "order or rename them" in html
+    assert "never deletes a playlist, never changes public ones or anyone else's, never makes one public" in html
     es = _page(state={"consent": False}, lang="es")
-    assert "editar las que creó, y añadir tracks a tus playlists privadas o cambiar su orden" in es
-    assert "nunca añade ni reordena en las públicas" in es and "no modifica tus playlists" not in es
+    assert "cambiar tus playlists privadas: añadir o quitar tracks, cambiar su orden o renombrarlas" in es
+    assert "nunca cambia las públicas ni las de otros" in es
 
 
 def test_a_playlist_deleted_on_beatport_is_shown_as_such():
@@ -749,12 +748,15 @@ def test_my_tracks_in_a_private_playlist_of_the_users_can_be_reordered():
     assert "Warm-up &lt;b&gt;" in html and 'data-action="save-order" data-playlist="7" disabled' in html
     assert 'data-sort="bpm"' in html and 'data-sort="key"' in html and "no longer available" in html
     assert ">3:04<" in html and 'data-src="https://geo-samples.beatport.com/x.mp3"' in html
+    assert 'data-action="edit-draft" data-playlist="7"' in html and "Edit as draft" in html
+    assert "Editar como borrador" in views.my_tracks(_mine(), "es")
 
 
 @pytest.mark.parametrize("owner, private, says", [(True, False, "is public"), (False, True, "is not yours")])
 def test_my_tracks_in_any_other_playlist_can_only_be_listened_to(owner, private, says):
     html = views.my_tracks(_mine(owner, private), "en")
     assert "data-editable" not in html and "handle" not in html and "save-order" not in html
+    assert "edit-draft" not in html
     assert "data-sort" not in html and says in html and 'class="play"' in html
 
 

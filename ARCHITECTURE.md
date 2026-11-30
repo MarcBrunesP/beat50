@@ -9,7 +9,8 @@ beat50 is a single-user Mac app. It reads the user's Beatport purchases and play
 profile, looks for new releases in a period, and picks 50 of them. The user browses each selection in the
 app's window (a local page served on 127.0.0.1), stars tracks and turns them into private Beatport
 playlists. **Beatport lists** shows the user's own playlists, plays their previews and puts their tracks in order.
-**Draft lists** are playlists put together on the Mac first and uploaded to Beatport when ready.
+**Draft lists** are playlists put together on the Mac first and uploaded to Beatport when ready; a playlist already on
+Beatport opens as a draft too, and updating it changes that same playlist.
 
 Everything runs on the user's Mac. There is no remote server, no account of ours and no background job:
 a selection is made when the user asks for it.
@@ -26,13 +27,13 @@ a selection is made when the user asks for it.
 | `profile.py` | Taste profile: weighted labels, artists, genres, BPM and key → `profile.json`; `apply_prefs` applies the Genres choices |
 | `discover.py` | Candidates published in the period → `candidates.json` |
 | `rank.py` | Scoring, exclusions, genre quotas, diversity → `crates/<code>.json` |
-| `playlists.py` | Creates private playlists, edits them, adds tracks to the user's private ones and reorders them: beat50's only writes to Beatport |
+| `playlists.py` | Creates private playlists, edits them, adds tracks to the user's private ones, reorders them and updates one from a draft: beat50's only writes to Beatport |
 | `errors.py` | Errors with a code, so the app can show them translated |
 | `cli.py` | `login`, `ingest`, `generate`, `app` |
 | `app/server.py` | Local HTTP server: routes, security, lifecycle |
 | `app/views.py` | The page's HTML |
 | `app/i18n.py` | English and Spanish texts, dates and error messages |
-| `app/jobs.py` | Long-running work: selections, session check, sign-in, playlists (create, list, add, edit, read, reorder), drafts (add tracks, upload) |
+| `app/jobs.py` | Long-running work: selections, session check, sign-in, playlists (create, list, add, edit, read, reorder), drafts (add tracks, upload, open one from a playlist) |
 | `app/state.py` | `state.json` and the process lock |
 | `app/marks.py` | Stars and the playlists made or added to from each selection |
 | `app/drafts.py` | Drafts: playlists kept on the Mac until one is uploaded |
@@ -126,7 +127,7 @@ name before 3.0, so renaming it to beat50 did not lose any data or sign anyone o
 | `session.json` | Last token, mode 0600 |
 | `library.json`, `profile.json`, `candidates.json` | Last library, profile and candidates |
 | `crates/<code>.json` | One file per selection. Files named `YYYY-MM` come from an earlier version and are still shown |
-| `drafts/<id>.json` | One file per draft: `{"id" (12 hex), "name", "created_at", "updated_at", "tracks": [what the page shows of each], "uploaded": null or {"playlist_id", "name", "tracks", "at"}}` |
+| `drafts/<id>.json` | One file per draft: `{"id" (12 hex), "name", "created_at", "updated_at", "tracks": [what the page shows of each], "uploaded": null or {"playlist_id", "name", "tracks", "at"}, "linked": null or {"playlist_id", "item_ids"}}` |
 | `marks/<code>.json` | `{"starred": [...], "playlists": [{id, name, track_ids, created_at or added_at, external?}]}` |
 | `state.json` | Running job, last selection result, session status, `genre_prefs` (`{"levels": {"<genre id>": level}, "only": id or null}`) |
 | `consent.json` | `{"session": true, "granted_at"}` once the user accepts the notice; deleted when withdrawn |
@@ -153,11 +154,11 @@ read from `crates/`, its tracks may be picked again.
   `/api/selection/<code>/delete`, `/api/genres` (`levels`, `only`: the Genres dialog's choices, saved whole on
   every change; local only, 409 while busy), `/api/my/playlists`, `/api/my/playlist/<id>` and
   `/api/my/playlist/<id>/order` (`item_ids`), the playlist manager's; `/api/drafts/add` (`track_ids`, `selection` or
-  `playlist`, `draft` or `name`), `/api/draft/<id>` (`name`, `track_ids`), `/api/draft/<id>/upload` and
-  `/api/draft/<id>/delete`, the drafts'.
+  `playlist`, `draft` or `name`), `/api/draft/<id>` (`name`, `track_ids`), `/api/draft/<id>/upload`,
+  `/api/draft/<id>/reopen`, `/api/draft/<id>/delete` and `/api/my/playlist/<id>/draft`, the drafts'.
   Also `GET /crate/<code>/playlist/<id>`, the playlist editor, `GET /playlists`, `/playlists/<id>`, the manager, and
   `GET /drafts/<id>`, a draft.
-- Consent: the routes that read the session (`generate`, `session/check`, `login/start`, `playlist/*`, `playlists`, `my/*`, `draft/<id>/upload`)
+- Consent: the routes that read the session (`generate`, `session/check`, `login/start`, `playlist/*`, `playlists`, `my/*`, `draft/<id>/upload`, `draft/<id>/reopen`)
   answer 409 `consent_required` until the user accepts the notice in the page, which explains the Beatport
   window, what is read, what beat50 never does and where the session is kept. The page asks before the
   first such action and then carries it out; **Withdraw permission** deletes `consent.json`, not the
@@ -227,7 +228,9 @@ server answers (`views.my_list`, `views.my_tracks`), so everything from Beatport
   user's, and one whose items are not exactly the ones sent (`playlist_changed`, 409: something was added or removed
   on Beatport since the page read it). Then it sends the PATCH with every item and reads the order back; if it does
   not match, the message warns. If the order did not change, nothing is written.
-- Any other playlist (public, or not the user's) is shown without handles, sort buttons or Save.
+- That same playlist shows **Edit as draft**, which opens it as a draft linked to it (see Drafts) to add, remove or
+  rename tracks before updating it.
+- Any other playlist (public, or not the user's) is shown without handles, sort buttons, Save or Edit as draft.
 
 ## Drafts
 
@@ -246,11 +249,27 @@ local: no consent, no session, no request to Beatport.
   order sent; the ones left out are removed. Tracks from a selection carry no length, so the total minutes show
   only when every track has one.
 - **Uploading** (`POST /api/draft/<id>/upload`, with consent, 409 while busy): `jobs.upload_draft` refuses an empty or
-  already uploaded draft, then calls `playlists.create_playlist` with the draft's name and track ids in order (the
+  already uploaded draft (unless it is linked, below), then calls `playlists.create_playlist` with the draft's name and track ids in order (the
   same call a selection's stars use: private or nothing is added). Once the playlist exists it is recorded in the
   draft (`uploaded`), even with warnings, so a retry cannot duplicate it. An uploaded draft is a record:
-  `drafts.add` and `drafts.save` refuse it (`draft_uploaded`), its page shows no controls and links to
-  `/playlists/<playlist id>`.
+  `drafts.add` and `drafts.save` refuse it (`draft_uploaded`), its page shows no controls but **Edit again** and links
+  to `/playlists/<playlist id>`.
+- **Opening a playlist as a draft** (`POST /api/my/playlist/<id>/draft` from the manager, `POST /api/draft/<id>/reopen`
+  from an uploaded draft; with consent, 409 while busy): `jobs.edit_as_draft` returns the draft already `linked` to
+  that playlist as it is, without asking Beatport (reopen always reads again, dropping its changes: **Reload from
+  Beatport**). Otherwise it reads the playlist with `playlists.read_items`, refuses one that is public or not the
+  user's, and `drafts.link` fills the draft uploaded as that playlist, or a new one: its name, its tracks (each once;
+  withdrawn ones have nothing to show and are left out) and `linked: {playlist_id, item_ids}`, every item id as
+  Beatport had them. A linked draft is editable (`drafts.editable`): it takes tracks and saves like a local one.
+- **Updating** a linked draft (the same `POST /api/draft/<id>/upload`, labelled **Update on Beatport**) calls
+  `playlists.sync_playlist` instead of creating: it reads the playlist again, refuses (before writing) one that is
+  public or not the user's, and one whose items are not those in `item_ids` (`draft_changed`, 409: something was added
+  or removed on Beatport meanwhile; its order does not count). Then it renames if the name differs, removes the items
+  of tracks the draft left out and any second copy of a track, adds the new tracks, reads it again and sends the
+  order: the draft's tracks first, then the withdrawn ones and any a failed removal left. Each write that fails is a
+  warning and the others still run. With no warning the draft becomes a record again (`uploaded` updated, `linked`
+  null); with warnings it stays linked to the item ids Beatport now has, so a retry works from there. A playlist that
+  answers 404 turns the draft into a local one (`drafts.unlink`): uploading it creates a new playlist.
 - **Deleting** (`POST /api/draft/<id>/delete`) moves the file to the Trash; the playlist of an uploaded draft stays
   on Beatport.
 

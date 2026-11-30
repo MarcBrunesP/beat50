@@ -68,15 +68,20 @@ it works; you can reopen them anytime with the **?** button beside the app's nam
    starred track in view) and choose a draft or name a new one; a track already in it is not added again. Open the
    draft to listen to it, drag its tracks, sort them by BPM or key, remove some or rename it: everything is saved
    on this Mac as you go, and nothing reaches Beatport. **Upload to Beatport** creates a new, always private
-   playlist with those tracks in that order. After that the draft is a record: it no longer changes and links to
-   the playlist in Beatport lists. Deleting a draft sends it to the Trash and leaves Beatport as it is.
+   playlist with those tracks in that order. After that the draft is a record that links to the playlist in
+   Beatport lists; **Edit again** opens it once more, as the playlist is on Beatport now. Any private playlist of
+   yours in Beatport lists has **Edit as draft** too. Such a draft changes like any other (add tracks from any
+   selection or playlist, remove, sort, rename) and **Update on Beatport** changes that same playlist instead of
+   making a new one. If the playlist changed on Beatport meanwhile, beat50 stops and **Reload from Beatport** starts
+   again from how it is there; tracks Beatport withdrew stay, at the end. Deleting a draft sends it to the Trash and
+   leaves Beatport as it is.
 9. To delete a selection, click its bin (in the sidebar, on hover, or next to its title) and confirm. It goes to the Trash (Finder's
    **Put Back** restores it) with its stars and the record of its playlists; the playlists stay on
    Beatport, and its tracks may show up again in new selections.
 
-Creating and editing its own playlists, and adding tracks to your private ones or putting them in another
-order, is all beat50 writes to your account. It never deletes a playlist, never renames or removes tracks from
-the ones it did not create, never adds to or reorders public ones and never makes one public.
+Creating private playlists and changing your private ones (adding or removing tracks, putting them in another
+order, renaming them) is all beat50 writes to your account. It never deletes a playlist, never changes public ones
+or anyone else's and never makes one public.
 
 Switch the language with **ES / EN** in the sidebar. Closing the window while a selection is being made
 asks first, because it would stop it.

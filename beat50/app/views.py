@@ -4,7 +4,7 @@ from datetime import timedelta
 from html import escape
 
 from .. import config
-from . import i18n
+from . import drafts as drafts_mod, i18n
 
 # Inline SVG icons on a 24 px grid, drawn with a 2 px stroke; play, pause and the playlist glyph fill their own
 # shapes. The page embeds them once as <symbol>s and every icon is a <use> of one, so the app never loads a font.
@@ -468,7 +468,7 @@ def _drafts(drafts, lang, current=None):
     """The sidebar's drafts, newest first; with none yet, how to start one."""
     def item(d):
         on = " on" if current and d["id"] == current["id"] else ""
-        tag = i18n.t(lang, "draft_uploaded_tag") if d.get("uploaded") else len(d["tracks"])
+        tag = len(d["tracks"]) if drafts_mod.editable(d) else i18n.t(lang, "draft_uploaded_tag")
         return (f'<li><a class="pl{on}" href="/drafts/{escape(d["id"])}" data-draft="{escape(d["id"])}">'
                 f'<span>{escape(d["name"])}</span> <small>{tag}</small></a></li>')
     none = "" if drafts else f'<p>{i18n.t(lang, "drafts_none")}</p>'
@@ -477,9 +477,9 @@ def _drafts(drafts, lang, current=None):
 
 
 def _draft_dialog(drafts, lang):
-    """Which draft the tracks go to: one of the drafts not uploaded yet (the last one changed comes chosen) or a new
-    one, by its name. The server leaves out the tracks already in it."""
-    still = [d for d in drafts if not d.get("uploaded")]
+    """Which draft the tracks go to: one of the drafts that can still change (the last one changed comes chosen) or a
+    new one, by its name. The server leaves out the tracks already in it."""
+    still = [d for d in drafts if drafts_mod.editable(d)]
     last = max(still, key=lambda d: d["updated_at"])["id"] if still else None
     items = "".join(
         f'<li><button data-draft-pick="{escape(d["id"])}" aria-pressed="{"true" if d["id"] == last else "false"}">'
@@ -506,8 +506,11 @@ def draft_detail(draft, lang):
 def _draft(draft, lang):
     """A draft: its tracks with preview, BPM and key, to drag, sort or remove, and its name; every change is saved
     at once on this Mac. "Upload to Beatport" creates a new private playlist with them; once uploaded, the draft
-    is a record: nothing in it changes and it links to the playlist in the manager."""
-    up = draft.get("uploaded")
+    is a record: nothing in it changes, it links to the playlist in the manager and "Edit again" opens it again from
+    that playlist. A draft opened from a playlist (`linked`) changes like any other, and "Update on Beatport" changes
+    that same playlist; "Reload from Beatport" drops its changes."""
+    linked = draft.get("linked")
+    up = None if linked else draft.get("uploaded")
     rows = "".join(
         _row(i, t, lang, control='<span class="toggle-gap"></span>' if up else _handle(lang),
              attrs=(f' data-item="{int(t["id"])}" data-bpm="{escape(str(t.get("bpm") or ""))}"'
@@ -518,20 +521,28 @@ def _draft(draft, lang):
     name = escape(draft["name"])
     delete = (f'<button class="delete" data-action="delete-draft" data-draft="{escape(draft["id"])}" data-name="{name}" '
               f'aria-label="{i18n.t(lang, "delete_draft")}" title="{i18n.t(lang, "delete_draft")}">{_icon("trash")}</button>')
+    draft_id = escape(draft["id"])
+    tools = "" if up else (f'<div class="filters"><button class="create" data-sort="bpm">{_icon("swap_vert")}'
+                           f'{i18n.t(lang, "sort_bpm")}</button><button class="create" data-sort="key">'
+                           f'{_icon("swap_vert")}{i18n.t(lang, "sort_key")}</button></div>')
+    upload = (f'<button class="main" data-action="upload-draft" data-draft="{draft_id}"'
+              f'{" data-linked" if linked else ""}{"" if draft["tracks"] else " disabled"}>{_icon("upload")}'
+              f'{i18n.t(lang, "update_draft" if linked else "upload_draft")}</button>')
     if up:
         tag = f'<span class="private">{_icon("check_circle")}{i18n.t(lang, "draft_uploaded_tag")}</span>'
         action = (f'<a class="create" href="/playlists/{int(up["playlist_id"])}">{_icon("queue_music")}'
-                  f'{i18n.t(lang, "draft_open_playlist")}</a>')
-        tools = ""
+                  f'{i18n.t(lang, "draft_open_playlist")}</a><button class="main" data-action="reopen-draft" '
+                  f'data-draft="{draft_id}">{_icon("edit")}{i18n.t(lang, "draft_edit_again")}</button>')
         hint = i18n.t(lang, "draft_uploaded_note", name=escape(up["name"]), n=up["tracks"],
                       when=i18n.moment(up["at"], lang))
+    elif linked:
+        tag = f'<span class="private">{_icon("sync")}{i18n.t(lang, "draft_linked_tag")}</span>'
+        action = (f'<button class="create" data-action="reopen-draft" data-draft="{draft_id}" data-reload>'
+                  f'{_icon("sync")}{i18n.t(lang, "draft_reload")}</button>{upload}')
+        hint = i18n.t(lang, "draft_linked_hint")
     else:
         tag = f'<span class="private">{_icon("mac")}{i18n.t(lang, "draft_local_tag")}</span>'
-        action = (f'<button class="main" data-action="upload-draft" data-draft="{escape(draft["id"])}"'
-                  f'{"" if draft["tracks"] else " disabled"}>{_icon("upload")}{i18n.t(lang, "upload_draft")}</button>')
-        tools = (f'<div class="filters"><button class="create" data-sort="bpm">{_icon("swap_vert")}'
-                 f'{i18n.t(lang, "sort_bpm")}</button><button class="create" data-sort="key">{_icon("swap_vert")}'
-                 f'{i18n.t(lang, "sort_key")}</button></div>')
+        action = upload
         hint = i18n.t(lang, "draft_page_hint")
     return (f'<header class="head editor"><label class="pl-name">{_icon("edit")}<input id="draft-name" value="{name}" '
             f'maxlength="100" aria-label="{i18n.t(lang, "draft_name")}"{" readonly" if up else ""}></label>'
@@ -582,7 +593,8 @@ def _withdrawn_row(i, item_id, control, lang):
 def my_tracks(pl, lang):
     """One of the user's playlists in the manager: its tracks with preview, BPM, key and length, in the order they
     are on Beatport. In a private playlist of the user's the rows can be dragged (or moved with ↑ ↓ on their
-    handle) and sorted by BPM or key; "Save order" sends the new order. Any other playlist is only listened to."""
+    handle) and sorted by BPM or key; "Save order" sends the new order, and "Edit as draft" opens it as a draft to add,
+    remove or rename before updating it. Any other playlist is only listened to."""
     editable = pl["owner"] and pl["private"]
     gap = '<span class="toggle-gap"></span>'
     rows = []
@@ -600,8 +612,10 @@ def my_tracks(pl, lang):
                          i18n.t(lang, "minutes", n=_minutes(sum(t.get("length_ms") or 0 for t in tracks)))))
     tag = (f'<span class="private">{_icon("lock")}{i18n.t(lang, "private_tag")}</span>' if pl["private"] else
            f'<span class="private">{_icon("eye")}{i18n.t(lang, "public_tag")}</span>')
-    save = (f'<button class="main" data-action="save-order" data-playlist="{int(pl["id"])}" disabled>'
-            f'{_icon("save")}{i18n.t(lang, "save_order")}</button>' if editable else "")
+    save = (f'<button class="create" data-action="edit-draft" data-playlist="{int(pl["id"])}">{_icon("edit")}'
+            f'{i18n.t(lang, "edit_as_draft")}</button><button class="main" data-action="save-order" '
+            f'data-playlist="{int(pl["id"])}" disabled>{_icon("save")}{i18n.t(lang, "save_order")}</button>'
+            if editable else "")
     tools = (f'<div class="filters"><button class="create" data-sort="bpm">{_icon("swap_vert")}{i18n.t(lang, "sort_bpm")}'
              f'</button><button class="create" data-sort="key">{_icon("swap_vert")}{i18n.t(lang, "sort_key")}</button>'
              f'<button class="create" data-order-reset disabled>{i18n.t(lang, "order_reset")}</button></div>'

@@ -13,8 +13,9 @@ from . import state
 
 # Raised whenever the notice says something new, so a consent given to older wording is asked again.
 # 2: beat50 also edits the playlists it created. 3: it also adds tracks to the user's own private playlists.
-# 4: it also puts the tracks of the user's own private playlists in another order.
-VERSION = 4
+# 4: it also puts the tracks of the user's own private playlists in another order. 5: it also renames and removes
+# tracks from any of the user's own private playlists (a draft opened from one).
+VERSION = 5
 
 
 def granted():

@@ -450,7 +450,8 @@ def test_period_error_codes(body, code):
 
 
 SESSION_ROUTES = ["/api/generate", "/api/session/check", "/api/login/start", "/api/playlist/2026-09",
-                  "/api/playlists", "/api/my/playlists", "/api/my/playlist/7", "/api/my/playlist/7/order"]
+                  "/api/playlists", "/api/my/playlists", "/api/my/playlist/7", "/api/my/playlist/7/order",
+                  "/api/my/playlist/7/draft"]
 
 
 @pytest.mark.parametrize("path", SESSION_ROUTES)
@@ -459,7 +460,7 @@ def test_without_consent_nothing_reads_the_session(app, data_dir, monkeypatch, p
     consent.revoke()
     called = []
     for name in ("start_generation", "check_session", "login_start", "create_playlist", "list_playlists",
-                 "add_to_playlist", "read_my_playlist", "reorder_my_playlist"):
+                 "add_to_playlist", "read_my_playlist", "reorder_my_playlist", "edit_as_draft"):
         monkeypatch.setattr(server.jobs, name, lambda *a, _n=name, **kw: called.append(_n))
     code, body, _ = _request(app, "POST", path, token=app.token, body={"name": "x"},
                              headers={"Accept-Language": "es-ES"})
@@ -918,3 +919,108 @@ def test_deleting_a_draft_moves_it_to_the_trash(app, data_dir, monkeypatch):
     monkeypatch.setattr(server.trash, "move", lambda path: moved.append(path.name))
     code, body, _ = _request(app, "POST", f"/api/draft/{d['id']}/delete", token=app.token, body={})
     assert code == 200 and json.loads(body)["redirect"] == "/" and moved == [f"{d['id']}.json"]
+
+
+def _mine(items, owner=True, private=True):
+    """What playlists.read_items answers for one of the user's playlists: (item id, track id or None)."""
+    return {"id": 7, "name": "Warm-up", "owner": owner, "private": private,
+            "items": [{"item_id": i, "track": {"id": t, "name": f"Song {t}", "artists": ["A"], "bpm": 124}
+                       if t else None} for i, t in items]}
+
+
+def test_a_beatport_playlist_opens_as_a_draft_linked_to_it(app, data_dir, monkeypatch):
+    reads = []
+    monkeypatch.setattr(jobs, "_client", lambda: object())
+    monkeypatch.setattr(jobs.playlists, "read_items", lambda c, pid: reads.append(pid) or
+                        _mine([(11, 1), (12, None), (13, 2)]))
+    code, body, _ = _request(app, "POST", "/api/my/playlist/7/draft", token=app.token, body={})
+    d = drafts.for_playlist(7)
+    assert code == 200 and json.loads(body)["redirect"] == f"/drafts/{d['id']}" and reads == [7]
+    assert [t["id"] for t in d["tracks"]] == [1, 2] and d["linked"] == {"playlist_id": 7, "item_ids": [11, 12, 13]}
+    code, body, _ = _request(app, "POST", "/api/my/playlist/7/draft", token=app.token, body={})
+    assert json.loads(body)["redirect"] == f"/drafts/{d['id']}" and reads == [7]  # the open draft, as it is
+    code, html, _ = _request(app, "GET", f"/drafts/{d['id']}")
+    assert "Update on Beatport" in html and "data-linked" in html and "Reload from Beatport" in html
+    assert "data-editable" in html
+
+
+@pytest.mark.parametrize("owner, private, error", [
+    (False, True, "“Warm-up” is not one of your playlists: beat50 does not change it."),
+    (True, False, "“Warm-up” is public: beat50 only changes private playlists.")])
+def test_only_the_users_private_playlists_open_as_drafts(app, data_dir, monkeypatch, owner, private, error):
+    monkeypatch.setattr(jobs, "_client", lambda: object())
+    monkeypatch.setattr(jobs.playlists, "read_items", lambda c, pid: _mine([(11, 1)], owner, private))
+    code, body, _ = _request(app, "POST", "/api/my/playlist/7/draft", token=app.token, body={})
+    assert code == 400 and json.loads(body)["error"] == error and drafts.list_all() == []
+
+
+def test_a_linked_draft_updates_the_same_playlist_and_becomes_a_record(app, data_dir, monkeypatch):
+    monkeypatch.setattr(jobs, "_client", lambda: object())
+    monkeypatch.setattr(jobs.playlists, "read_items", lambda c, pid: _mine([(11, 1)]))
+    _request(app, "POST", "/api/my/playlist/7/draft", token=app.token, body={})
+    d = drafts.for_playlist(7)
+    _crate(data_dir, "2026-09", tracks=[{"id": i, "name": f"Song {i}", "artists": ["A"]} for i in (1, 2, 3)])
+    _request(app, "POST", "/api/drafts/add", token=app.token,
+             body={"track_ids": [3], "selection": "2026-09", "draft": d["id"]})
+    seen = []
+    monkeypatch.setattr(jobs.playlists, "create_playlist", lambda *a: pytest.fail("must not create a new one"))
+    monkeypatch.setattr(jobs.playlists, "sync_playlist", lambda c, pid, name, ids, base: seen.append(
+        (pid, name, ids, base)) or {"id": pid, "name": name, "track_ids": ids, "item_ids": [11, 901],
+                                    "requested": len(ids), "warnings": []})
+    code, body, _ = _request(app, "POST", f"/api/draft/{d['id']}/upload", token=app.token, body={},
+                             headers={"Accept-Language": "es-ES"})
+    assert code == 200 and seen == [(7, "Warm-up", [1, 3], [11])]
+    assert json.loads(body)["message"] == "«Warm-up» actualizada en Beatport: 2 tracks."
+    after = drafts.read(d["id"])
+    assert after["linked"] is None and after["uploaded"]["playlist_id"] == 7 and after["uploaded"]["tracks"] == 2
+    code, html, _ = _request(app, "GET", f"/drafts/{d['id']}")
+    assert 'data-action="reopen-draft"' in html and "Edit again" in html and "data-editable" not in html
+
+
+def test_an_update_with_warnings_keeps_the_draft_open(app, data_dir, monkeypatch):
+    d = drafts.link(7, "Warm-up", [{"id": 1}], [11])
+    monkeypatch.setattr(jobs, "_client", lambda: object())
+    monkeypatch.setattr(jobs.playlists, "sync_playlist", lambda *a: {
+        "id": 7, "name": "Warm-up", "track_ids": [1], "item_ids": [11, 12], "requested": 2,
+        "warnings": [{"code": "add_failed", "detail": "502"}]})
+    code, body, _ = _request(app, "POST", f"/api/draft/{d['id']}/upload", token=app.token, body={})
+    assert json.loads(body)["message"] == ("“Warm-up” updated on Beatport: 1 tracks. Beatport only accepted 1 of 2. "
+                                           "The tracks could not be added: 502 The draft stays open: check it and "
+                                           "update again.")
+    assert drafts.read(d["id"])["linked"] == {"playlist_id": 7, "item_ids": [11, 12]}
+
+
+def test_a_linked_draft_whose_playlist_changed_or_was_deleted(app, data_dir, monkeypatch):
+    d = drafts.link(7, "Warm-up", [{"id": 1}], [11])
+    monkeypatch.setattr(jobs, "_client", lambda: object())
+
+    def changed(*a):
+        raise jobs.playlists.PlaylistError("draft_changed", "changed", name="Warm-up")
+    monkeypatch.setattr(jobs.playlists, "sync_playlist", changed)
+    code, body, _ = _request(app, "POST", f"/api/draft/{d['id']}/upload", token=app.token, body={})
+    assert code == 409 and "Reload from Beatport" in json.loads(body)["error"] and drafts.read(d["id"])["linked"]
+
+    def gone(*a):
+        raise jobs.playlists.PlaylistError("playlist_gone", "gone")
+    monkeypatch.setattr(jobs.playlists, "sync_playlist", gone)
+    code, body, _ = _request(app, "POST", f"/api/draft/{d['id']}/upload", token=app.token, body={})
+    assert code == 400 and "uploading it creates a new playlist" in json.loads(body)["error"]
+    after = drafts.read(d["id"])
+    assert after["linked"] is None and after["uploaded"] is None and [t["id"] for t in after["tracks"]] == [1]
+
+
+def test_reopening_a_draft_reads_its_playlist_again(app, data_dir, monkeypatch):
+    d = drafts.link(7, "Warm-up", [{"id": 1}], [11])
+    drafts.save(d["id"], "Changed here", [])
+    monkeypatch.setattr(jobs, "_client", lambda: object())
+    monkeypatch.setattr(jobs.playlists, "read_items", lambda c, pid: _mine([(11, 1), (15, 5)]))
+    consent.revoke()
+    assert _request(app, "POST", f"/api/draft/{d['id']}/reopen", token=app.token, body={})[0] == 409
+    consent.grant()
+    code, body, _ = _request(app, "POST", f"/api/draft/{d['id']}/reopen", token=app.token, body={})
+    after = drafts.read(d["id"])
+    assert code == 200 and json.loads(body)["redirect"] == f"/drafts/{d['id']}"
+    assert after["name"] == "Warm-up" and [t["id"] for t in after["tracks"]] == [1, 5]
+    assert after["linked"]["item_ids"] == [11, 15]
+    local = _draft_from(data_dir)
+    assert _request(app, "POST", f"/api/draft/{local['id']}/reopen", token=app.token, body={})[0] == 404

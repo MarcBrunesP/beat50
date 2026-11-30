@@ -1,9 +1,10 @@
 """beat50's only writes to the user's Beatport account: creating private playlists, editing them, adding
 tracks to the user's own private playlists and putting their tracks in another order.
 
-It only renames or removes tracks from playlists it created (the app checks that against its records). In the
-user's other playlists it only adds tracks or reorders them, and only in private ones they own. It never deletes a
-playlist and never changes whether a playlist is public.
+It only writes in private playlists the user owns. A selection's editor renames or removes tracks only in playlists
+beat50 created (the app checks that against its records); a draft opened from one of the user's playlists
+(sync_playlist) renames it, removes, adds and reorders its tracks. It never deletes a playlist and never changes
+whether a playlist is public.
 """
 import urllib.error
 
@@ -198,6 +199,89 @@ def reorder_playlist(client, playlist_id, item_ids):
         except Exception as e:
             warnings.append({"code": "order_unknown", "detail": str(e)})
     return {"id": playlist_id, "name": name, "warnings": warnings}
+
+
+def sync_playlist(client, playlist_id, name, track_ids, base_item_ids):
+    """Leaves one of the user's private playlists as a draft opened from it says: this name and these tracks, in
+    this order. Tracks Beatport withdrew (no `track`) stay, at the end; a track that was in it twice stays once.
+
+    base_item_ids are the playlist's items when the draft was opened: if they changed on Beatport since then, it
+    refuses before writing, so nothing added or removed there is lost. Each write that fails becomes a warning and
+    the others still run. Returns {"id", "name" (as it ends up), "track_ids" and "item_ids" (as it ends up, or None
+    if it could not be read again), "requested", "warnings"}.
+    """
+    clean = valid_name(name)
+    wanted = list(dict.fromkeys(track_ids))
+    pl, items = _read(client, playlist_id, every=True)
+    final_name = pl.get("name")
+    owner, private = _editable(pl, playlist_id, client)
+    if not owner:
+        raise PlaylistError("not_owner_edit", f"“{final_name}” is not one of your playlists: beat50 does not "
+                            "change it.", name=final_name)
+    if not private:
+        raise PlaylistError("public_edit", f"“{final_name}” is public: beat50 only changes private playlists.",
+                            name=final_name)
+    now = [x["id"] for x in items]
+    if len(now) != len(base_item_ids) or set(now) != set(base_item_ids):
+        raise PlaylistError("draft_changed", f"“{final_name}” changed on Beatport since it was opened as a draft.",
+                            name=final_name)
+    warnings = []
+
+    def write(code, call, *args):
+        try:
+            call(*args)
+            return True
+        except SESSION_ENDED:
+            raise
+        except Exception as e:
+            warnings.append({"code": code, "detail": str(e)})
+            return False
+
+    if clean != final_name and write("rename_failed", client.patch, f"/my/playlists/{playlist_id}/", {"name": clean}):
+        final_name = clean
+    keep, seen, remove = set(wanted), set(), []
+    for x in items:  # the ones the draft left out, and a second copy of any track
+        if x.get("track") is None:
+            continue
+        if x["track"]["id"] not in keep or x["track"]["id"] in seen:
+            remove.append(x["id"])
+        seen.add(x["track"]["id"])
+    new = [t for t in wanted if t not in seen]
+    if remove:
+        write("remove_failed", client.delete, f"/my/playlists/{playlist_id}/tracks/bulk/", {"item_ids": remove})
+    if new:
+        write("add_failed", client.post, f"/my/playlists/{playlist_id}/tracks/bulk/", {"track_ids": new})
+    if remove or new:
+        try:
+            items = _tracks(client, playlist_id, every=True)
+        except SESSION_ENDED:
+            raise
+        except Exception as e:
+            warnings.append({"code": "count_unknown", "detail": str(e)})
+            return {"id": playlist_id, "name": final_name, "track_ids": None, "item_ids": None,
+                    "requested": len(wanted), "warnings": warnings}
+    first = {}
+    for x in items:
+        if x.get("track") is not None:
+            first.setdefault(x["track"]["id"], x["id"])
+    order = [first[t] for t in wanted if t in first]
+    placed = set(order)
+    order += [x["id"] for x in items if x["id"] not in placed]  # withdrawn tracks, and any a failed removal left
+    now = [x["id"] for x in items]
+    if order != now and write("order_failed", client.patch, f"/my/playlists/{playlist_id}/tracks/bulk/",
+                              {"items": [{"position": n, "item_id": i} for n, i in enumerate(order, 1)]}):
+        try:
+            items = _tracks(client, playlist_id, every=True)
+            if [x["id"] for x in items] != order:
+                warnings.append({"code": "order_unknown", "detail": ""})
+        except SESSION_ENDED:
+            raise
+        except Exception as e:
+            warnings.append({"code": "order_unknown", "detail": str(e)})
+            return {"id": playlist_id, "name": final_name, "track_ids": None, "item_ids": None,
+                    "requested": len(wanted), "warnings": warnings}
+    return {"id": playlist_id, "name": final_name, "track_ids": [x["track"]["id"] for x in items if x.get("track")],
+            "item_ids": [x["id"] for x in items], "requested": len(wanted), "warnings": warnings}
 
 
 def add_to_playlist(client, playlist_id, track_ids):

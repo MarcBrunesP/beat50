@@ -18,7 +18,7 @@ STATIC_FILES = {"app.css": "text/css; charset=utf-8", "app.js": "text/javascript
 SELECTION = re.compile(r"^(\d{8}_\d{6}|\d{4}-\d{2})$")
 MAX_PERIOD_DAYS = 366
 # Errors whose cause is not the request itself: a retry later or a sign-in may fix them.
-CONFLICTS = {"busy", "session_expired", "login_already", "consent_required", "playlist_changed"}
+CONFLICTS = {"busy", "session_expired", "login_already", "consent_required", "playlist_changed", "draft_changed"}
 # Routes that read the Beatport session (in a window of beat50's): only with the user's consent.
 SESSION_ROUTES = ("/api/generate", "/api/session/check", "/api/login/start", "/api/playlist/",
                   "/api/playlists", "/api/my/")
@@ -263,7 +263,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def _draft_action(self, path, body):
         """Adding tracks to a draft (a new one, with a name), saving it as the page left it, uploading it to
-        Beatport or deleting it. Only uploading reads the session."""
+        Beatport, opening it again from its Beatport playlist or deleting it. Only uploading and reopening read the
+        session."""
         lang = self._lang()
         if path == "/api/drafts/add":
             selection, playlist_id, draft_id, name = (body.get(k) for k in ("selection", "playlist", "draft", "name"))
@@ -283,7 +284,7 @@ class Handler(BaseHTTPRequestHandler):
                 "id": r["draft"]["id"], "name": r["draft"]["name"], "n": len(r["draft"]["tracks"])}})
         draft_id, _, action = path[len("/api/draft/"):].partition("/")
         draft = drafts.read(draft_id)
-        if draft is None or action not in ("", "upload", "delete"):
+        if draft is None or action not in ("", "upload", "reopen", "delete"):
             return self._fail(404, "not_found")
         if action == "delete":  # the local record only: an uploaded draft's playlist stays on Beatport
             trash.move(config.DRAFTS_DIR / f"{draft_id}.json")
@@ -292,7 +293,18 @@ class Handler(BaseHTTPRequestHandler):
             consent.require()
             if jobs.busy() or state.lock_owner():
                 raise state.Busy("busy", "beat50 is already busy.")
-            return self._json(200, {"ok": True, "message": _playlist_message(lang, jobs.upload_draft(draft_id))})
+            r = jobs.upload_draft(draft_id)
+            message = _updated_message(lang, r) if r["updated"] else _playlist_message(lang, r)
+            return self._json(200, {"ok": True, "message": message})
+        if action == "reopen":  # from Beatport as the playlist is now; a linked draft's changes are dropped
+            playlist_id = (draft.get("linked") or draft.get("uploaded") or {}).get("playlist_id")
+            if playlist_id is None:
+                return self._fail(404, "not_found")
+            consent.require()
+            if jobs.busy() or state.lock_owner():
+                raise state.Busy("busy", "beat50 is already busy.")
+            reopened = jobs.edit_as_draft(playlist_id, reload=True)
+            return self._json(200, {"ok": True, "redirect": f"/drafts/{reopened['id']}"})
         if not (isinstance(body.get("name"), str) and _ids(body.get("track_ids"))):
             raise Beat50Error("bad_request", "Missing the draft's name or its tracks.")
         saved = drafts.save(draft_id, body["name"], body["track_ids"])
@@ -300,16 +312,19 @@ class Handler(BaseHTTPRequestHandler):
                                 "detail": views.draft_detail(saved, lang)})
 
     def _my_action(self, rest, body):
-        """Listing the user's playlists, reading one or saving its order; each answers with the HTML to show."""
+        """Listing the user's playlists, reading one, saving its order or opening it as a draft; listing and reading
+        answer with the HTML to show."""
         if jobs.busy() or state.lock_owner():
             raise state.Busy("busy", "beat50 is already busy.")
         if rest == "playlists":
             return self._json(200, {"html": views.my_list(jobs.list_playlists(), self._lang())})
         playlist_id, _, action = rest.removeprefix("playlist/").partition("/")
-        if not rest.startswith("playlist/") or not _digits(playlist_id) or action not in ("", "order"):
+        if not rest.startswith("playlist/") or not _digits(playlist_id) or action not in ("", "order", "draft"):
             return self._fail(404, "not_found")
         if not action:
             return self._json(200, {"html": views.my_tracks(jobs.read_my_playlist(int(playlist_id)), self._lang())})
+        if action == "draft":
+            return self._json(200, {"ok": True, "redirect": f"/drafts/{jobs.edit_as_draft(int(playlist_id))['id']}"})
         if not (_ids(body.get("item_ids")) and body["item_ids"]):
             raise Beat50Error("bad_request", "\"item_ids\" must be the playlist's item ids.")
         r = jobs.reorder_my_playlist(int(playlist_id), body["item_ids"])
@@ -360,6 +375,18 @@ def _playlist_message(lang, r):
         message += i18n.t(lang, "playlist_partial", n=len(r["track_ids"]), total=r["requested"])
     for w in r.get("warnings", []):
         message += i18n.t(lang, f"warn_{w['code']}", detail=w.get("detail", ""))
+    return message
+
+
+def _updated_message(lang, r):
+    count = len(r["track_ids"]) if r["track_ids"] is not None else "?"
+    message = i18n.t(lang, "playlist_updated", name=r["name"], n=count)
+    if r["track_ids"] is not None and len(r["track_ids"]) < r["requested"]:
+        message += i18n.t(lang, "playlist_partial", n=len(r["track_ids"]), total=r["requested"])
+    for w in r["warnings"]:
+        message += i18n.t(lang, f"warn_{w['code']}", detail=w.get("detail", ""))
+    if r["still_linked"]:
+        message += i18n.t(lang, "draft_still_linked")
     return message
 
 

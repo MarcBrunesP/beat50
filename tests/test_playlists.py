@@ -505,3 +505,133 @@ def test_reorder_that_beatport_rejects_says_so_and_a_lost_session_is_not_hidden(
 def test_reorder_that_does_not_read_back_as_asked_warns():
     r = playlists.reorder_playlist(FakeOrder([(11, 101), (12, 102)], keeps=True), 7, [12, 11])
     assert r["warnings"] == [{"code": "order_unknown", "detail": ""}]
+
+
+class FakeSync:
+    """One of the user's playlists that a draft updates: items (item id, track id or None for a withdrawn track)
+    renamed, removed, added at the end and put in order like Beatport does; `fail` makes one of those writes fail."""
+
+    def __init__(self, items, public=False, owner=True, fail=()):
+        self.items, self.public, self.owner, self.fail = list(items), public, owner, set(fail)
+        self.name = "Warm-up"
+        self.next_id = 900
+        self.calls = []
+
+    def _write(self, kind):
+        if kind in self.fail:
+            raise _http(502)
+
+    def get(self, path, **kw):
+        self.calls.append(("GET", path, None))
+        return {"id": 7, "name": self.name, "is_public": self.public, "is_owner": self.owner}
+
+    def paged(self, path, **kw):
+        self.calls.append(("GET", path, None))
+        if "reread" in self.fail and any(c[0] != "GET" for c in self.calls):
+            raise TimeoutError("timed out")
+        rows = [{"id": i, "position": n, "track": _track(t) if t else None} for n, (i, t) in enumerate(self.items, 1)]
+        return rows[::-1]  # the order that counts is the position
+
+    def patch(self, path, body):
+        self.calls.append(("PATCH", path, body))
+        if path.endswith("/tracks/bulk/"):
+            self._write("order")
+            by_id = dict(self.items)
+            self.items = [(x["item_id"], by_id[x["item_id"]]) for x in sorted(body["items"], key=lambda x: x["position"])]
+        else:
+            self._write("rename")
+            self.name = body["name"]
+
+    def delete(self, path, body):
+        self.calls.append(("DELETE", path, body))
+        self._write("remove")
+        self.items = [x for x in self.items if x[0] not in body["item_ids"]]
+
+    def post(self, path, body):
+        self.calls.append(("POST", path, body))
+        self._write("add")
+        for t in body["track_ids"]:
+            self.next_id += 1
+            self.items.append((self.next_id, t))
+
+
+def test_sync_renames_removes_adds_and_orders_the_same_playlist():
+    c = FakeSync([(11, 1), (12, 2), (13, 3)])
+    r = playlists.sync_playlist(c, 7, " Peak   time ", [3, 4, 1], [11, 12, 13])
+    assert ("PATCH", "/my/playlists/7/", {"name": "Peak time"}) in c.calls
+    assert ("DELETE", "/my/playlists/7/tracks/bulk/", {"item_ids": [12]}) in c.calls
+    assert ("POST", "/my/playlists/7/tracks/bulk/", {"track_ids": [4]}) in c.calls
+    assert c.items == [(13, 3), (901, 4), (11, 1)]
+    assert r == {"id": 7, "name": "Peak time", "track_ids": [3, 4, 1], "item_ids": [13, 901, 11], "requested": 3,
+                 "warnings": []}
+
+
+def test_sync_with_nothing_to_change_writes_nothing():
+    c = FakeSync([(11, 1), (12, 2)])
+    r = playlists.sync_playlist(c, 7, "Warm-up", [1, 2], [11, 12])
+    assert _writes(c) == [] and r["warnings"] == [] and r["track_ids"] == [1, 2]
+
+
+def test_sync_keeps_withdrawn_tracks_at_the_end_and_a_repeated_track_once():
+    c = FakeSync([(11, None), (12, 1), (13, 2), (14, 1)])
+    r = playlists.sync_playlist(c, 7, "Warm-up", [2, 1], [11, 12, 13, 14])
+    assert ("DELETE", "/my/playlists/7/tracks/bulk/", {"item_ids": [14]}) in c.calls
+    assert c.items == [(13, 2), (12, 1), (11, None)]
+    assert r["track_ids"] == [2, 1] and r["item_ids"] == [13, 12, 11]
+
+
+@pytest.mark.parametrize("public, owner, code", [(True, True, "public_edit"), (False, False, "not_owner_edit")])
+def test_sync_only_writes_in_the_users_private_playlists(public, owner, code):
+    c = FakeSync([(11, 1)], public=public, owner=owner)
+    with pytest.raises(playlists.PlaylistError) as err:
+        playlists.sync_playlist(c, 7, "x", [1, 2], [11])
+    assert err.value.code == code and _writes(c) == []
+
+
+def test_sync_refuses_a_playlist_that_changed_on_beatport_since_it_was_opened():
+    c = FakeSync([(11, 1), (15, 5)])  # 15 was added on beatport.com
+    with pytest.raises(playlists.PlaylistError) as err:
+        playlists.sync_playlist(c, 7, "x", [1, 2], [11])
+    assert err.value.code == "draft_changed" and err.value.params == {"name": "Warm-up"} and _writes(c) == []
+
+
+def test_sync_ignores_an_order_changed_on_beatport_since_it_was_opened():
+    c = FakeSync([(12, 2), (11, 1)])
+    playlists.sync_playlist(c, 7, "Warm-up", [1, 2], [11, 12])
+    assert c.items == [(11, 1), (12, 2)]
+
+
+@pytest.mark.parametrize("fails, code", [("rename", "rename_failed"), ("remove", "remove_failed"),
+                                         ("add", "add_failed"), ("order", "order_failed")])
+def test_sync_reports_a_failed_write_and_still_runs_the_others(fails, code):
+    c = FakeSync([(11, 1), (12, 2)], fail=[fails])
+    r = playlists.sync_playlist(c, 7, "New", [3, 1], [11, 12])
+    assert [w["code"] for w in r["warnings"]] == [code]
+    assert r["item_ids"] == [x[0] for x in c.items]  # what the draft is linked to next is what Beatport has
+    if fails == "remove":  # the track it could not remove stays, after the ones the draft wants
+        assert [t for _, t in c.items] == [3, 1, 2]
+
+
+def test_sync_that_cannot_read_the_playlist_again_says_so():
+    c = FakeSync([(11, 1)], fail=["reread"])
+    r = playlists.sync_playlist(c, 7, "Warm-up", [1, 2], [11])
+    assert r["track_ids"] is None and r["item_ids"] is None
+    assert [w["code"] for w in r["warnings"]] == ["count_unknown"]
+
+
+def test_an_expired_session_while_syncing_is_not_hidden_as_a_warning():
+    c = FakeSync([(11, 1)])
+
+    def expired(*a):
+        raise TokenExpired("session_expired", "Beatport answered 401: sign in again.")
+
+    c.post = expired
+    with pytest.raises(TokenExpired):
+        playlists.sync_playlist(c, 7, "Warm-up", [1, 2], [11])
+
+
+def test_sync_checks_the_name_before_touching_beatport():
+    c = FakeSync([(11, 1)])
+    with pytest.raises(playlists.PlaylistError) as err:
+        playlists.sync_playlist(c, 7, "  ", [1], [11])
+    assert err.value.code == "name_required" and c.calls == []
