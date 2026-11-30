@@ -156,6 +156,9 @@ TEXTS = {
         "draft_uploaded_note": "Uploaded to Beatport on {when} as “{name}” (private) with {n} tracks. “Edit again” "
                                "opens it here as it is on Beatport now.",
         "draft_edit_again": "Edit again",
+        "draft_pick_linked": "Updates the playlist on Beatport",
+        "draft_search": "Search drafts",
+        "draft_no_match": "No draft matches “{q}”.",
         "edit_as_draft": "Edit as draft",
         "draft_linked_tag": "Changes on this Mac",
         "draft_reload": "Reload from Beatport",
@@ -396,6 +399,9 @@ TEXTS = {
         "draft_uploaded_note": "Subido a Beatport el {when} como «{name}» (privada) con {n} tracks. «Volver a "
                                "editar» lo abre aquí tal como está ahora en Beatport.",
         "draft_edit_again": "Volver a editar",
+        "draft_pick_linked": "Actualiza la playlist en Beatport",
+        "draft_search": "Buscar borrador",
+        "draft_no_match": "Ningún borrador coincide con «{q}».",
         "edit_as_draft": "Editar como borrador",
         "draft_linked_tag": "Cambios en este Mac",
         "draft_reload": "Recargar desde Beatport",
@@ -503,7 +509,7 @@ TEXTS = {
 JS_KEYS = ("making", "phase_library", "phase_discover", "phase_rank", "js_closed", "js_error",
            "listen", "pause", "creating", "saving", "checking", "js_delete", "created", "adding", "pl_ok_new",
            "pl_ok_into", "pl_listing", "pl_none", "pl_public", "pl_no_match", "my_loading", "js_delete_draft",
-           "js_upload_draft", "js_update_draft", "js_reload_draft", "syncing")
+           "js_upload_draft", "js_update_draft", "js_reload_draft", "syncing", "tracks", "draft_no_match")
 
 
 def pick(cookie_header, accept_language):

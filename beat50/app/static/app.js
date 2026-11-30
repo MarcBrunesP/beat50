@@ -409,6 +409,7 @@ if (my && document.body.dataset.consent === '1') loadMy();
 const draftDialog = document.getElementById('draft-dialog');
 const draftName = document.getElementById('draft-name');
 const draftNew = document.getElementById('draft-new-name');
+const draftSearch = document.getElementById('draft-search');
 let draftIds = [];
 
 function updateDraftOk() {
@@ -426,24 +427,22 @@ function pickDraft(id) {
 function openDraftDialog(ids) {
   draftIds = ids;
   draftNew.value = '';
+  draftSearch.value = '';
+  filterDrafts();
   updateDraftOk();
   draftDialog.showModal();
   if (!draftDialog.querySelector('[data-draft-pick]')) draftNew.focus();
 }
 
-// The draft's row in the dialog and in the sidebar, with its new count; both are made when the draft is new.
+// The draft's row in the dialog and in the sidebar, with its new count; both are made when the draft is new. In the
+// dialog it moves to the top, which holds the last one changed.
 function showDraft(d) {
   let pick = draftDialog.querySelector('[data-draft-pick="' + d.id + '"]');
-  if (!pick) {  // built with textContent: the name is the user's
-    pick = document.createElement('button');
+  if (!pick) {  // a copy of the server's row for a new draft; the name goes in as textContent: it is the user's
+    const li = document.getElementById('draft-pick-new').content.firstElementChild.cloneNode(true);
+    pick = li.querySelector('[data-draft-pick]');
     pick.dataset.draftPick = d.id;
-    const n = document.createElement('span');
-    n.className = 'pl-n';
-    n.textContent = d.name;
-    pick.append(n, document.createElement('small'));
-    const li = document.createElement('li');
-    li.append(pick);
-    document.getElementById('draft-list').prepend(li);
+    pick.querySelector('.pl-n').textContent = d.name;
     const a = document.createElement('a');
     a.className = 'pl';
     a.href = '/drafts/' + d.id;
@@ -457,9 +456,24 @@ function showDraft(d) {
     const none = document.querySelector('.drafts p');
     if (none) none.remove();
   }
-  pick.querySelector('small').textContent = d.n;
+  pick.querySelector('.pl-c').textContent = text('tracks', {n: d.n});
+  document.getElementById('draft-list').prepend(pick.closest('li'));
   document.querySelector('.drafts a[data-draft="' + d.id + '"] small').textContent = d.n;
   pickDraft(d.id);
+}
+
+// Shows only the drafts whose name has every word typed; a chosen one that gets hidden is unchosen, like the
+// playlist dialog's search.
+function filterDrafts() {
+  const words = plain(draftSearch.value).split(/\s+/).filter(Boolean);
+  let shown = 0;
+  document.querySelectorAll('#draft-list li').forEach((li) => {
+    li.hidden = !words.every((w) => plain(li.querySelector('.pl-n').textContent).includes(w));
+    if (!li.hidden) shown += 1;
+    if (li.hidden && li.querySelector('[aria-pressed="true"]')) pickDraft(null);
+  });
+  document.getElementById('draft-list-status').textContent =
+    shown || !document.querySelector('#draft-list li') ? '' : text('draft_no_match', {q: tidy(draftSearch.value)});
 }
 
 async function addToDraft() {
@@ -499,6 +513,13 @@ if (draftDialog) {
   draftNew.addEventListener('keydown', (e) => {
     const ok = draftDialog.querySelector('[data-draft-ok]');
     if (e.key === 'Enter' && !ok.disabled) ok.click();
+  });
+  draftSearch.addEventListener('input', filterDrafts);
+  draftSearch.addEventListener('keydown', (e) => {  // Enter picks the only draft left
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    const left = [...document.querySelectorAll('#draft-list li:not([hidden]) [data-draft-pick]')];
+    if (left.length === 1) left[0].click();
   });
   document.addEventListener('click', (e) => {
     const one = e.target.closest('[data-draft-add]');

@@ -476,17 +476,37 @@ def _drafts(drafts, lang, current=None):
             f'<ul>{"".join(item(d) for d in drafts)}</ul>{none}</section>')
 
 
+# The draft dialog shows its search box only from this many drafts on: fewer fit in view at a glance.
+DRAFT_SEARCH_FROM = 5
+
+
+def _draft_pick(d, lang, on):
+    """A draft in the dialog: its name and, below, how many tracks it has and where uploading it goes (the same
+    playlist on Beatport for a linked one, a new one otherwise); a check marks the chosen one."""
+    linked = bool(d.get("linked"))
+    icon, where = ("sync", "draft_pick_linked") if linked else ("mac", "draft_local_tag")
+    return (f'<li><button class="pl-draft" data-draft-pick="{escape(d["id"])}" '
+            f'aria-pressed="{"true" if on else "false"}">'
+            f'<span class="pl-t"><span class="pl-n">{escape(d["name"])}</span><span class="pl-sub">{_icon(icon)}'
+            f'<span class="pl-c">{i18n.t(lang, "tracks", n=len(d["tracks"]))}</span> · {i18n.t(lang, where)}</span>'
+            f'</span>{_icon("check")}</button></li>')
+
+
 def _draft_dialog(drafts, lang):
-    """Which draft the tracks go to: one of the drafts that can still change (the last one changed comes chosen) or a
-    new one, by its name. The server leaves out the tracks already in it."""
-    still = [d for d in drafts if drafts_mod.editable(d)]
-    last = max(still, key=lambda d: d["updated_at"])["id"] if still else None
-    items = "".join(
-        f'<li><button data-draft-pick="{escape(d["id"])}" aria-pressed="{"true" if d["id"] == last else "false"}">'
-        f'<span class="pl-n">{escape(d["name"])}</span><small>{len(d["tracks"])}</small></button></li>' for d in still)
+    """Which draft the tracks go to: one of the drafts that can still change, the last one changed first and chosen,
+    or a new one, by its name. With more than DRAFT_SEARCH_FROM of them a search box filters them by name. The
+    server leaves out the tracks already in it."""
+    still = sorted((d for d in drafts if drafts_mod.editable(d)), key=lambda d: d["updated_at"], reverse=True)
+    items = "".join(_draft_pick(d, lang, n == 0) for n, d in enumerate(still))
+    search = (f'<label class="pl-search"{"" if len(still) > DRAFT_SEARCH_FROM else " hidden"}>{_icon("search")}'
+              f'<input type="search" id="draft-search" placeholder="{i18n.t(lang, "draft_search")}" '
+              f'aria-label="{i18n.t(lang, "draft_search")}" autocomplete="off"></label>'
+              f'<p class="hint" id="draft-list-status" role="status"></p>')
     return (f'<dialog id="draft-dialog" aria-labelledby="draft-dialog-title">'
             f'<h2 id="draft-dialog-title">{_icon("playlist_add")}{i18n.t(lang, "draft_dialog_title")}</h2>'
-            f'<ul class="pl-pick" id="draft-list">{items}</ul>'
+            f'{search}<ul class="pl-pick" id="draft-list">{items}</ul>'
+            # The row the JS copies for a draft made from the dialog: always one only on this Mac.
+            f'<template id="draft-pick-new">{_draft_pick({"id": "", "name": "", "tracks": []}, lang, True)}</template>'
             f'<label class="pl-field"><span>{i18n.t(lang, "draft_new")}</span>'
             f'<input id="draft-new-name" maxlength="100"></label>'
             f'<p class="hint">{_icon("mac")}{i18n.t(lang, "draft_hint")}</p>'

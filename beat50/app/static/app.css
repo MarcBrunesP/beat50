@@ -327,6 +327,14 @@ a.create { display: inline-flex; align-items: center; gap: 6px; text-decoration:
 .pl-pick .pl-n { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pl-pick small { flex: none; color: var(--soft); font-variant-numeric: tabular-nums; }
 .pl-pick .pl-pub { flex: none; padding: 1px 6px; border-radius: 5px; background: var(--chip); color: var(--soft); font-size: 11px; }
+.pl-pick button.pl-draft { height: auto; min-height: 46px; padding: 6px 10px; }
+.pl-draft .pl-t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.pl-draft .pl-n { font-size: 14px; }
+.pl-draft .pl-sub { display: flex; align-items: center; gap: 5px; color: var(--soft); font-size: 12px; }
+.pl-draft .pl-sub .icon { width: 13px; height: 13px; }
+.pl-draft > .icon { width: 16px; height: 16px; color: var(--accent); visibility: hidden; }
+.pl-draft[aria-pressed="true"] > .icon { visibility: visible; }
+.pl-draft[aria-pressed="true"] .pl-n { font-weight: 600; }
 :is(#pl-dialog, #draft-dialog) .buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
 :is(#pl-dialog, #draft-dialog) .buttons button { height: 32px; padding: 0 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--raised); }
 :is(#pl-dialog, #draft-dialog) .buttons .main { border: 0; background: var(--accent); color: var(--accent-ink); }

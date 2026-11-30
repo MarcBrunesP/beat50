@@ -3,6 +3,14 @@
 What changed in each version of beat50 (called beatcrate before 3.0). The format follows [Keep a Changelog](https://keepachangelog.com/)
 and versions follow [Semantic Versioning](https://semver.org/). The version lives in `pyproject.toml`.
 
+## Unreleased
+
+### Changed
+
+- **Add to a draft** shows each draft on two lines: its name, then how many tracks it has and where it goes ("Updates
+  the playlist on Beatport" for one opened from a playlist, "Only on this Mac" otherwise). The chosen one has a check,
+  the last one changed comes first, and with more than five drafts a search box finds one by name.
+
 ## 3.6.0 — 2026-11-30
 
 ### Added

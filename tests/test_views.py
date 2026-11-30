@@ -795,7 +795,36 @@ def test_the_sidebar_lists_the_drafts_or_says_how_to_start_one():
     assert '<a class="pl" href="/drafts/0123456789ab" data-draft="0123456789ab"><span>Set &lt;b&gt;</span> <small>2' in html
     assert "<small>Uploaded</small>" in html and "None yet" not in html
     # the dialog only offers the drafts still open, with the last one changed chosen
-    assert html.count("data-draft-pick=") == 1 and 'data-draft-pick="0123456789ab" aria-pressed="true"' in html
+    assert html.count('data-draft-pick="') - html.count('data-draft-pick=""') == 1
+    assert 'data-draft-pick="0123456789ab" aria-pressed="true"' in html
+
+
+def _dialog(drafts, lang="en"):
+    html = views._draft_dialog(drafts, lang)
+    return html[:html.index("<template")], html[html.index("<template"):]
+
+
+def test_the_draft_dialog_shows_each_draft_on_two_lines_with_where_it_goes():
+    linked = dict(_draft(), id="ba9876543210", name="Live", updated_at="2026-11-30T10:00:00+00:00",
+                  linked={"playlist_id": 7, "item_ids": [1]}, uploaded={"playlist_id": 7})
+    rows, new = _dialog([_draft(), linked])
+    first = rows.index('data-draft-pick="ba9876543210" aria-pressed="true"')
+    assert first < rows.index('data-draft-pick="0123456789ab"')
+    assert 'data-draft-pick="0123456789ab" aria-pressed="false"' in rows and "Set &lt;b&gt;" in rows
+    assert '<span class="pl-c">2 tracks</span> · Updates the playlist on Beatport' in rows
+    assert '<span class="pl-c">2 tracks</span> · Only on this Mac' in rows
+    assert rows.count('href="#i-check"') == 2 and 'href="#i-sync"' in rows and 'href="#i-mac"' in rows
+    assert 'data-draft-pick=""' in new and "Only on this Mac" in new  # the row the JS copies for a new draft
+    es, _ = _dialog([linked], "es")
+    assert "Actualiza la playlist en Beatport" in es and "Buscar borrador" in es
+
+
+def test_the_draft_dialog_searches_only_when_there_are_many_drafts():
+    few = [dict(_draft(), id=f"{n:012x}") for n in range(views.DRAFT_SEARCH_FROM)]
+    rows, _ = _dialog(few)
+    assert '<label class="pl-search" hidden>' in rows and 'id="draft-search"' in rows
+    rows, _ = _dialog(few + [dict(_draft(), id="ffffffffffff")])
+    assert '<label class="pl-search">' in rows
 
 
 def test_a_draft_page_orders_removes_and_uploads():
