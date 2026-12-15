@@ -18,6 +18,8 @@ build/
 dist/
 
 # Local leftovers and tooling
+# Private local notes (account ids, setup runbooks): never committed
+private/
 spike/
 .superpowers/
 .DS_Store
