@@ -3,6 +3,13 @@
 What changed in each version of beat50 (called beatcrate before 3.0). The format follows [Keep a Changelog](https://keepachangelog.com/)
 and versions follow [Semantic Versioning](https://semver.org/). The version lives in `pyproject.toml`.
 
+## Unreleased
+
+### Changed
+
+- New app icon: a whole record with "beat50" on its amber label, the same picture as the Instagram profile. The
+  sidebar and the first-run empty state show it too.
+
 ## 3.6.1 — 2026-11-30
 
 ### Changed
